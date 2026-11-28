@@ -1,0 +1,17 @@
+# EasySpoof Zygisk — target packages
+#
+# One Android package name per line. The module only spoofs apps listed here.
+# A single line containing just "*" enables spoofing for ALL apps (use with care;
+# spoofing system apps can cause instability).
+#
+# Lines starting with '#' are comments.
+#
+# Examples:
+#   com.example.targetapp
+#   com.king.candycrushsaga
+#
+# For a quick build/verification test you can drop in a simple device-info app
+# such as:
+#   com.jup.devicearchitectureid
+#
+# Add your target package(s) below, then force-stop and relaunch the app:

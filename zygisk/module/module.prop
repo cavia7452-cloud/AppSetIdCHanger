@@ -1,0 +1,6 @@
+id=easyspoof_zygisk
+name=EasySpoof AppSetID (Zygisk)
+version=v2.3.0
+versionCode=230
+author=TOMMASO26175
+description=Zygisk module that spoofs ONLY the Google Play services App Set ID (AppSetIdInfo.getId) in apps listed in targets.txt. Everything else is left untouched.
