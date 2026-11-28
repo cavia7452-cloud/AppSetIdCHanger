@@ -191,15 +191,24 @@ void hook_play_services(JNIEnv *env, jobject classLoader) {
 
 namespace java_hooks {
 
-bool install(JNIEnv *env, int lsplant_fd, std::string dex, const Config *cfg) {
+bool install(JNIEnv *env, int lsplant_fd, const char *lsplant_path, std::string dex, const Config *cfg) {
     g_cfg = cfg;
 
-    // 1. Load liblsplant.so from the fd (works inside the app sandbox).
-    android_dlextinfo info{};
-    info.flags = ANDROID_DLEXT_USE_LIBRARY_FD;
-    info.library_fd = lsplant_fd;
-    void *h = android_dlopen_ext("liblsplant.so", RTLD_NOW | RTLD_LOCAL, &info);
-    if (!h) { LOGE("android_dlopen_ext(liblsplant) failed: %s", dlerror()); return false; }
+    // 1. Load liblsplant.so: first from the memfd, then from a file in the app data dir.
+    void *h = nullptr;
+    if (lsplant_fd >= 0) {
+        android_dlextinfo info{};
+        info.flags = ANDROID_DLEXT_USE_LIBRARY_FD;
+        info.library_fd = lsplant_fd;
+        h = android_dlopen_ext("liblsplant.so", RTLD_NOW | RTLD_LOCAL, &info);
+        if (!h) LOGW("dlopen(lsplant via memfd) failed: %s", dlerror());
+    }
+    if (!h && lsplant_path) {
+        h = dlopen(lsplant_path, RTLD_NOW | RTLD_LOCAL);
+        if (!h) LOGW("dlopen(lsplant via file) failed: %s", dlerror());
+    }
+    if (!h) { LOGE("could not load liblsplant"); return false; }
+    LOGI("liblsplant loaded");
     lsplant_init = (init_t) dlsym(h, "_ZN7lsplant2v24InitEP7_JNIEnvRKNS0_8InitInfoE");
     lsplant_hook = (hook_t) dlsym(h, "_ZN7lsplant2v24HookEP7_JNIEnvP8_jobjectS4_S4_");
     if (!lsplant_init || !lsplant_hook) { LOGE("dlsym lsplant symbols failed"); return false; }
@@ -213,6 +222,7 @@ bool install(JNIEnv *env, int lsplant_fd, std::string dex, const Config *cfg) {
         .art_symbol_resolver = [](std::string_view s) -> void * { return g_art->getSymbAddress(s); },
     };
     if (!lsplant_init(env, ii)) { LOGE("lsplant::Init failed"); return false; }
+    LOGI("lsplant initialised");
 
     // 3. Load the callback DEX in memory.
     g_dex = std::move(dex);
@@ -248,6 +258,7 @@ bool install(JNIEnv *env, int lsplant_fd, std::string dex, const Config *cfg) {
         hookerCls, "hook", "(Ljava/lang/reflect/Member;I)Lcom/easyspoof/spoof/Hooker;");
     g_hookerCls = (jclass) env->NewGlobalRef(hookerCls);
     g_hookFn = hookFn;
+    LOGI("dex loaded, natives bound");
 
     // 5. Capture the app classloader to lazily hook Play Services GAID / App Set ID.
     jclass loadedApk = env->FindClass("android/app/LoadedApk");
