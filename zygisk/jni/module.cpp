@@ -9,6 +9,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -91,10 +92,18 @@ static bool is_target_package(const std::string &targets, const std::string &pkg
 
 // ============================ status reporting (client side) ============================
 
-static int g_status_fd = -1;  // socket to the root companion (kept open, exempted)
+static int g_status_fd = -1;          // socket to the root companion (kept open, exempted)
+static std::string g_status_path;     // <app data dir>/easyspoof_status.txt (set in post)
+static std::string g_pending;         // lines produced before the data dir is known
+
+static void append_file(const std::string &path, const char *data, size_t n) {
+    int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    if (fd < 0) return;
+    (void) !write(fd, data, n);
+    close(fd);
+}
 
 void es_report(const char *fmt, ...) {
-    if (g_status_fd < 0) return;
     char buf[512];
     va_list ap;
     va_start(ap, fmt);
@@ -103,7 +112,9 @@ void es_report(const char *fmt, ...) {
     if (n <= 0) return;
     if (n > (int) sizeof(buf) - 2) n = (int) sizeof(buf) - 2;
     buf[n++] = '\n';
-    write_full(g_status_fd, buf, (size_t) n);
+    if (g_status_fd >= 0) write_full(g_status_fd, buf, (size_t) n);
+    if (!g_status_path.empty()) append_file(g_status_path, buf, (size_t) n);
+    else if (g_pending.size() < 8192) g_pending.append(buf, (size_t) n);
 }
 
 // ============================ root companion ============================
@@ -251,16 +262,40 @@ public:
         }
     }
 
-    void postAppSpecialize(const AppSpecializeArgs *) override {
+    void postAppSpecialize(const AppSpecializeArgs *args) override {
         if (!is_target_) return;
+        // Status file inside the app's own data dir (always writable by the app):
+        //   adb shell su -c "cat /data/data/<pkg>/easyspoof_status.txt"
+        std::string dd;
+        if (args && args->app_data_dir) {
+            const char *d = env_->GetStringUTFChars(args->app_data_dir, nullptr);
+            if (d) { dd = d; env_->ReleaseStringUTFChars(args->app_data_dir, d); }
+        }
+        if (!dd.empty()) {
+            g_status_path = dd + "/easyspoof_status.txt";
+            unlink(g_status_path.c_str());
+            append_file(g_status_path, g_pending.data(), g_pending.size());
+            g_pending.clear();
+        }
+        es_report("post: begin uid=%d datadir=%s", (int) getuid(), dd.c_str());
         if (lib_.empty() || dex_.empty()) {
             LOGE("missing liblsplant/spoof.dex data");
             return;
         }
         int mfd = make_memfd(lib_);
-        if (mfd < 0) { LOGE("memfd_create failed"); return; }
-        bool ok = java_hooks::install(env_, mfd, std::move(dex_), nullptr);
-        close(mfd);
+        es_report("post: memfd=%d", mfd);
+        // Fallback copy of the library in the app's data dir (used if memfd load is blocked).
+        std::string libpath;
+        if (!dd.empty()) {
+            libpath = dd + "/easyspoof_lsplant.so";
+            int fd = open(libpath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0700);
+            if (fd >= 0) { (void) !write(fd, lib_.data(), lib_.size()); close(fd); }
+            else { es_report("post: cannot write %s errno=%d", libpath.c_str(), errno); libpath.clear(); }
+        }
+        bool ok = java_hooks::install(env_, mfd, libpath.empty() ? nullptr : libpath.c_str(),
+                                      std::move(dex_), nullptr);
+        if (mfd >= 0) close(mfd);
+        if (!libpath.empty()) unlink(libpath.c_str());
         LOGI("App Set ID hook install: %s", ok ? "OK" : "FAILED");
     }
 
