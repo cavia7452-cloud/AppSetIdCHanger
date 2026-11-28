@@ -13,5 +13,5 @@ namespace java_hooks {
 //   dex        : bytes of spoof.dex (the Hooker/Spoof callback classes)
 //   cfg        : resolved prop config (for webview.user_agent)
 // Returns true if LSPlant initialised and hooks were installed.
-bool install(JNIEnv *env, int lsplant_fd, std::string dex, const Config *cfg);
+bool install(JNIEnv *env, int lsplant_fd, const char *lsplant_path, std::string dex, const Config *cfg);
 }  // namespace java_hooks
