@@ -33,12 +33,14 @@ stage="$proj/dist/stage"; dist="$proj/dist"
 rm -rf "$stage"; mkdir -p "$stage/zygisk" "$stage/META-INF/com/google/android"
 
 echo "==> staging"
+cp "$proj/module/"{module.prop,customize.sh,targets.txt} "$stage/"
 cp "$proj/module/META-INF/com/google/android/"{update-binary,updater-script} "$stage/META-INF/com/google/android/"
 cp "$proj/libs/arm64-v8a/libeasyspoof.so" "$stage/zygisk/arm64-v8a.so"
 cp "$proj/libs/x86_64/libeasyspoof.so"    "$stage/zygisk/x86_64.so"
 cp "$proj/module/liblsplant_arm64.so" "$proj/module/liblsplant_x86_64.so" "$stage/"
 cp "$proj/build/dex/classes.dex" "$stage/spoof.dex"
 
+[ -f "$stage/module.prop" ] || { echo "module.prop missing in stage"; exit 1; }
 zip_out="$dist/EasySpoof-Zygisk-$ver.zip"
 rm -f "$zip_out"
 ( cd "$stage" && zip -r -X -9 "$zip_out" . )
